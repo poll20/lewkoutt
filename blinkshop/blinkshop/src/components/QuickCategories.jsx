@@ -23,6 +23,7 @@ import new1 from "../components/image/new1.webp";
 
 import new4 from "../components/image/new4.jpeg";
 // import cozy from "../components/image/cozy.jpeg";
+import merry from "../components/image/marry.jpeg";
 
 
 
@@ -33,7 +34,9 @@ const CATEGORIES = [
   { emoji:jumpsiut, label: "Jumpsuit",  path: "/productmodel/Jumpsuit"  },
   { emoji:new4, label: "Festive Fits",  path: "/productmodel/Festive%20Fits"  },
   // { emoji:cozy, label: "The Cozy Edit",  path: "/productmodel/The%20Cozy%20Edit"  },
-  { emoji:warm, label: "Warm & Chic",  path: "/productmodel/Warm%20&%20Chic"  },
+  // { emoji:warm, label: "Warm & Chic",  path: "/productmodel/Warm%20&%20Chic"  },
+  { emoji:merry, label: "Merry & NYE",  path: "/productmodel/Merry%20&%20NYE"  },
+
 
 
  

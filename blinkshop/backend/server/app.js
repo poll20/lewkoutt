@@ -1507,8 +1507,8 @@ app.get("/productmodel", async (req, res) => {
   try {
     if (operation === "navbar") {
       const data = await productsmodel
-        // .find({ category: { $nin: ["The Cozy Edit", "Warm & Chic"] } }, { category: 1, productdetails: 1, _id: 0 })
-        .find({ category: { $nin: ["The Cozy Edit"] } }, { category: 1, productdetails: 1, _id: 0 })
+        .find({ category: { $nin: ["The Cozy Edit", "Warm & Chic"] } }, { category: 1, productdetails: 1, _id: 0 })
+        // .find({ category: { $nin: ["The Cozy Edit"] } }, { category: 1, productdetails: 1, _id: 0 })
 
         // .find()
 
@@ -1527,8 +1527,8 @@ app.get("/productmodel", async (req, res) => {
 
     if (operation === "home") {
       const data = await productsmodel
-        // .find({ category: { $nin: ["The Cozy Edit", "Warm & Chic"] } })
-        .find({ category: { $nin: ["The Cozy Edit"] } })
+        .find({ category: { $nin: ["The Cozy Edit", "Warm & Chic"] } })
+        // .find({ category: { $nin: ["The Cozy Edit"] } })
 
         // .find()
 
@@ -1546,8 +1546,8 @@ app.get("/productmodel", async (req, res) => {
     }
 
     if (operation === "all") {
-      // const baseMatch = { category: { $nin: ["The Cozy Edit", "Warm & Chic"] } };
-      const baseMatch = { category: { $nin: ["The Cozy Edit"] } };
+      const baseMatch = { category: { $nin: ["The Cozy Edit", "Warm & Chic"] } };
+      // const baseMatch = { category: { $nin: ["The Cozy Edit"] } };
 
       // const baseMatch = {};
 
@@ -1590,8 +1590,8 @@ app.get("/productmodel", async (req, res) => {
 
     if (operation === "filtered") {
       const cat = section;
-      // const baseMatch = { category: { $nin: ["The Cozy Edit", "Warm & Chic"] } };
-      const baseMatch = { category: { $nin: ["The Cozy Edit"] } };
+      const baseMatch = { category: { $nin: ["The Cozy Edit", "Warm & Chic"] } };
+      // const baseMatch = { category: { $nin: ["The Cozy Edit"] } };
 
       // const baseMatch = {};
 
@@ -1740,10 +1740,12 @@ app.get("/categories", async (req, res) => {
     const page = parseInt(req.query.page) || 1;
     const limit = 2;
 
-    // const excluded = ["The Cozy Edit", "Warm & Chic"];
-    const excluded = ["The Cozy Edit"];
+    const excluded = ["The Cozy Edit", "Warm & Chic"];
+    // const excluded = ["The Cozy Edit"];
 
-    const priorityCategory = "Festive Fits";
+    // const priorityCategory = "Festive Fits";
+    const priorityCategory = "Merry & NYE";
+
 
     // Festive Fits ko chhod kar baaki categories
     // const baseFilter = {
@@ -1797,16 +1799,16 @@ app.get("/categories", async (req, res) => {
 });
 app.get("/home/carousel", async (req, res) => {
   const data = await productsmodel.find(
-    // {
-    //   category: {
-    //     $nin: ["The Cozy Edit", "Warm & Chic"]
-    //   }
-    // },
     {
       category: {
-        $nin: ["The Cozy Edit"]
+        $nin: ["The Cozy Edit", "Warm & Chic"]
       }
     },
+    // {
+    //   category: {
+    //     $nin: ["The Cozy Edit"]
+    //   }
+    // },
     
     {},
     { image: 1, _id: 0 }

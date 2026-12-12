@@ -22,13 +22,21 @@ import kurti from "../components/image/kurti.jpeg";
 import jumpsiut from "../components/image/jumpsuit.jpeg";
 import new4 from "../components/image/new4.jpeg";
 import warm from "../components/image/warm.jpeg";
-import cozy from "../components/image/cozy.jpeg";
+// import cozy from "../components/image/cozy.jpeg";
+import merry from "../components/image/marry.jpeg";
+
 
 
 
 
 /* STATIC OVERLAY + IMAGE DATA */
 const OVERLAY_DATA = [
+    {
+    tag: "Fresh styles",
+    title: "Luxury\nFashion",
+    cta: "Discover",
+    image: merry,
+  },
   {
     tag: "Festive styles",
     title: "Festive\nFashion",
@@ -59,12 +67,12 @@ const OVERLAY_DATA = [
     cta: "Discover",
     image: jumpsiut,
   },
-   {
-    tag: "Fresh styles",
-    title: "Street\nFashion",
-    cta: "Discover",
-    image: warm,
-  },
+  //  {
+  //   tag: "Fresh styles",
+  //   title: "Street\nFashion",
+  //   cta: "Discover",
+  //   image: warm,
+  // },
   //  {
   //   tag: "Fresh styles",
   //   title: "Street\nFashion",

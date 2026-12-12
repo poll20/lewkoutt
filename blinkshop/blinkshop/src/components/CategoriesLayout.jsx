@@ -280,6 +280,8 @@ import new2 from "../components/image/new2.jpeg";
 import new1 from "../components/image/new1.webp";
 
 import new4 from "../components/image/new4.jpeg";
+import merry from "../components/image/marry.jpeg";
+
 
 
 
@@ -287,6 +289,7 @@ import new4 from "../components/image/new4.jpeg";
 /* CATEGORY → BANNER IMAGE MAP (keys lowercase) */
 const categoryBanners = {
   // jumpsuit: jumpsiut,
+  "Merry & NYE":merry,
   "Pretty In Pastels": new2,
   "The Evening Edit": new1,
   "Jumpsuit": jumpsiut,
