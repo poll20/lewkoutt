@@ -211,6 +211,15 @@ const orders = mongoose.Schema({
   imageofreturn: { type: [String] },
   returnDate: Date,
 
+  // Credit job bookkeeping (server/credits.js). Set while a job has claimed the
+  // order and is crediting it; removed in the same transaction that credits it.
+  creditClaim: {
+    kind: String,       // "points" | "refund"
+    token: String,      // identifies the worker that owns the claim
+    prevStatus: String, // status to restore if the claim is abandoned
+    at: Date,
+  },
+
   /* 🟩 Add these new fields */
   paymentmode:{type:String},
   totalOrderAmount: { type: Number, default: 0 },     // e.g. 2000
@@ -561,6 +570,10 @@ const WalletTransactionSchema = new mongoose.Schema({
     required: true 
   }, // 🔥 Transaction ka detail
 
+  // Order this entry was credited for (credit jobs only). Together with `type`
+  // it is unique, so the database refuses a second credit for the same order.
+  orderId: { type: mongoose.Schema.Types.ObjectId, ref: "order" },
+
   date: { 
     type: Date, 
     default: Date.now 
@@ -683,6 +696,12 @@ orders.index({ status: 1 });
 salesSchema.index({ shopname: 1, saleDate: -1 });
 salesSchema.index({ productId: 1 });
 WalletTransactionSchema.index({ userId: 1, date: -1 });
+// Partial: older ledger rows have no orderId and must not collide with each other.
+WalletTransactionSchema.index(
+  { orderId: 1, type: 1 },
+  { unique: true, name: "uniq_order_type", partialFilterExpression: { orderId: { $type: "objectId" } } }
+);
+orders.index({ "creditClaim.at": 1 }, { sparse: true });
 returnscema.index({ orderid: 1 });
 const moodMessageSchema = new mongoose.Schema({
   moodemoji: { type: String, required: true }, // e.g., "sleepy", "sad", etc.
