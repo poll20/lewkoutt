@@ -11,6 +11,11 @@ let app = express()
 // ✅ Redis client connect with Upstash
 const cacheMiddleware = require("./cacheMiddleware");
 const memoryCache = require("./memoryCache");
+
+// Points / refund / membership jobs are off unless explicitly enabled.
+// (Refunds, wallet and checkout are not live; set ENABLE_BACKGROUND_JOBS=true to turn them on.)
+const BACKGROUND_JOBS = process.env.ENABLE_BACKGROUND_JOBS === "true";
+console.log(`Background jobs (points/refund/membership): ${BACKGROUND_JOBS ? "ENABLED" : "disabled"}`);
 const cacheHeaders = require("./middleware/cacheHeaders");
 const imagekit = require("../config/imagekit");
 app.use(cookieParser());
@@ -1316,7 +1321,30 @@ const addIdsToSubCollections = async () => {
 
 addIdsToSubCollections();
 
-// app.get("/productmodel", memoryCache(60000), async (req, res) => {
+const MAX_PAGE_SIZE = 100;
+
+// One page of the flattened productdetails of the categories matching `match`,
+// plus the total. Sorts categories (indexed _id) before unwinding, so only the
+// requested slice is materialised.
+async function pageOfProductDetails(match, skip, limit) {
+  const [rows, totals] = await Promise.all([
+    productsmodel.aggregate([
+      { $match: match },
+      { $sort: { _id: -1 } },
+      { $unwind: "$productdetails" },
+      { $skip: skip },
+      { $limit: limit },
+      { $replaceRoot: { newRoot: "$productdetails" } },
+    ]),
+    productsmodel.aggregate([
+      { $match: match },
+      { $group: { _id: null, n: { $sum: { $size: { $ifNull: ["$productdetails", []] } } } } },
+    ]),
+  ]);
+  return { rows, total: totals[0]?.n || 0 };
+}
+
+// app.get("/productmodel", async (req, res) => {
 
 
 //   let operation = req.query.operation
@@ -1518,17 +1546,18 @@ addIdsToSubCollections();
 // so existing frontend code that doesn't send page/limit keeps working exactly
 // as before.
 
-app.get("/productmodel", async (req, res) => {
+app.get("/productmodel", memoryCache(60000), async (req, res) => {
   const operation = req.query.operation;
   const section = req.query.section;
   const page = req.query.page ? parseInt(req.query.page, 10) : null;
-  const limit = req.query.limit ? parseInt(req.query.limit, 10) : null;
+  const requestedLimit = req.query.limit ? parseInt(req.query.limit, 10) : null;
+  const limit = Number.isInteger(requestedLimit) ? Math.min(requestedLimit, MAX_PAGE_SIZE) : requestedLimit;
   const usePagination = Number.isInteger(page) && Number.isInteger(limit) && page > 0 && limit > 0;
 
   try {
     if (operation === "navbar") {
       const data = await productsmodel
-        .find({ category: { $nin: ["The Cozy Edit", "Warm & Chic"] } }, { category: 1, productdetails: 1, _id: 0 })
+        .find({ category: { $nin: ["The Cozy Edit", "Warm & Chic"] } }, { category: 1, "productdetails.tag": 1, _id: 0 })
         // .find({ category: { $nin: ["The Cozy Edit"] } }, { category: 1, productdetails: 1, _id: 0 })
 
         // .find()
@@ -1548,11 +1577,7 @@ app.get("/productmodel", async (req, res) => {
 
     if (operation === "home") {
       const data = await productsmodel
-        .find({ category: { $nin: ["The Cozy Edit", "Warm & Chic"] } })
-        // .find({ category: { $nin: ["The Cozy Edit"] } })
-
-        // .find()
-
+        .find({ category: { $nin: ["The Cozy Edit", "Warm & Chic"] } }, { category: 1, image: 1, productdetails: { $slice: 7 } })
         .sort({ _id: -1 })
         .lean();
 
@@ -1588,22 +1613,9 @@ app.get("/productmodel", async (req, res) => {
 
       // --- true DB-level pagination across all categories' productdetails ---
       const skip = (page - 1) * limit;
-
-      const [result] = await productsmodel.aggregate([
-        { $match: baseMatch },
-        { $unwind: "$productdetails" },
-        { $sort: { _id: -1 } },
-        {
-          $facet: {
-            data: [{ $skip: skip }, { $limit: limit }, { $replaceRoot: { newRoot: "$productdetails" } }],
-            totalCount: [{ $count: "count" }],
-          },
-        },
-      ]);
-
-      const total = result?.totalCount?.[0]?.count || 0;
+      const { rows, total } = await pageOfProductDetails(baseMatch, skip, limit);
       return res.json({
-        productdetails: result?.data || [],
+        productdetails: rows,
         total,
         hasMore: skip + limit < total,
       });
@@ -1618,16 +1630,23 @@ app.get("/productmodel", async (req, res) => {
 
 
       if (!usePagination) {
-        // --- unchanged legacy behavior ---
-        const categoryData = await productsmodel.find(baseMatch).lean();
+        // Same result as before, but the database does the filtering instead of
+        // loading the whole catalogue into memory.
+        if (typeof cat !== "string" || !cat) return res.json({ message: "No data found" });
 
-        const finalData = categoryData.filter((item) => item.category == cat);
-        const finalllData = finalData.map((item) => [...item.productdetails].reverse()).flat();
-
-        const finalsubData = categoryData.map((item) => [...item.productdetails].reverse()).flat();
-        const subdata = finalsubData.filter((e) => e.tag == section);
-
+        const categoryDocs = await productsmodel
+          .find({ $and: [baseMatch, { category: cat }] })
+          .sort({ _id: 1 }) // same order as the old natural-order scan
+          .lean();
+        const finalllData = categoryDocs.map((item) => [...item.productdetails].reverse()).flat();
         if (finalllData.length != 0) return res.json(finalllData);
+
+        const tagDocs = await productsmodel.aggregate([
+          { $match: { $and: [baseMatch, { "productdetails.tag": cat }] } },
+          { $sort: { _id: 1 } }, // same order as the old natural-order scan
+          { $project: { productdetails: { $filter: { input: "$productdetails", as: "d", cond: { $eq: ["$$d.tag", cat] } } } } },
+        ]);
+        const subdata = tagDocs.map((item) => [...item.productdetails].reverse()).flat();
         if (subdata.length != 0) return res.json(subdata);
         return res.json({ message: "No data found" });
       }
@@ -1635,32 +1654,35 @@ app.get("/productmodel", async (req, res) => {
       // --- true DB-level pagination for a specific category/tag ---
       const skip = (page - 1) * limit;
 
+      if (typeof cat !== "string" || !cat) return res.json({ message: "No data found" });
+
       // Try matching by category first; if nothing matches, fall back to tag match.
       const categoryMatch = { ...baseMatch, category: cat };
       const categoryCountDoc = await productsmodel.countDocuments(categoryMatch);
 
-      const matchStage = categoryCountDoc > 0 ? categoryMatch : baseMatch;
-      const unwindFilterStage =
-        categoryCountDoc > 0 ? [] : [{ $match: { "productdetails.tag": section } }];
-
-      const [result] = await productsmodel.aggregate([
-        { $match: matchStage },
-        { $unwind: "$productdetails" },
-        ...unwindFilterStage,
-        { $sort: { _id: -1 } },
-        {
-          $facet: {
-            data: [{ $skip: skip }, { $limit: limit }, { $replaceRoot: { newRoot: "$productdetails" } }],
-            totalCount: [{ $count: "count" }],
+      let rows, total;
+      if (categoryCountDoc > 0) {
+        ({ rows, total } = await pageOfProductDetails(categoryMatch, skip, limit));
+      } else {
+        const [result] = await productsmodel.aggregate([
+          { $match: { ...baseMatch, "productdetails.tag": section } },
+          { $sort: { _id: -1 } },
+          { $unwind: "$productdetails" },
+          { $match: { "productdetails.tag": section } },
+          {
+            $facet: {
+              data: [{ $skip: skip }, { $limit: limit }, { $replaceRoot: { newRoot: "$productdetails" } }],
+              totalCount: [{ $count: "count" }],
+            },
           },
-        },
-      ]);
-
-      const total = result?.totalCount?.[0]?.count || 0;
+        ]);
+        rows = result?.data || [];
+        total = result?.totalCount?.[0]?.count || 0;
+      }
       if (total === 0) return res.json({ message: "No data found" });
 
       return res.json({
-        productdetails: result?.data || [],
+        productdetails: rows,
         total,
         hasMore: skip + limit < total,
       });
@@ -1756,7 +1778,7 @@ app.get("/productmodel", async (req, res) => {
 //     res.status(500).json({ error: err.message });
 //   }
 // });
-app.get("/categories", async (req, res) => {
+app.get("/categories", memoryCache(60000), async (req, res) => {
   try {
     const page = parseInt(req.query.page) || 1;
     const limit = 2;
@@ -1910,24 +1932,23 @@ app.get("/home/carousel", async (req, res) => {
 
 app.get("/productmodell", memoryCache(60000), async (req, res) => {
   const operation = req.query.operation;
-  const page = parseInt(req.query.page) || 1;
-  const limit = parseInt(req.query.limit) || 10;
+  const page = Math.max(parseInt(req.query.page) || 1, 1);
+  const limit = Math.min(Math.max(parseInt(req.query.limit) || 10, 1), MAX_PAGE_SIZE);
 
   try {
     if (operation === "all") {
-
-      const allData = await productsmodel.find().sort({ _id: -1 }).lean();
-      const allProductDetails = allData.map(e => e.productdetails).flat();
-
-      const start = (page - 1) * limit;
-      const end = start + limit;
-      const slicedData = allProductDetails.slice(start, end);
-
-      const hasMore = end < allProductDetails.length;
+      // Fetch one extra row to know whether there is another page.
+      const rows = await productsmodel.aggregate([
+        { $sort: { _id: -1 } },
+        { $unwind: "$productdetails" },
+        { $skip: (page - 1) * limit },
+        { $limit: limit + 1 },
+        { $replaceRoot: { newRoot: "$productdetails" } },
+      ]);
 
       return res.json({
-        data: slicedData,
-        hasMore: hasMore
+        data: rows.slice(0, limit),
+        hasMore: rows.length > limit
       });
     }
 
@@ -1947,24 +1968,24 @@ app.get("/product/:id", async (req, res) => {
     viewdIncrementor(id)
 
     // Try direct match by _id of main product
-    let product = await productsmodel.findById(id);
+    let product = await productsmodel.findById(id).lean();
     if (product) return res.json(product);
 
     // If not found, try match by productdetails._id
-    product = await productsmodel.findOne({ "productdetails._id": id });
+    product = await productsmodel.findOne({ "productdetails._id": id }).lean();
     if (product) {
       // Filter only the matching productdetail
       const matchedDetail = product.productdetails.find(
         (detail) => detail._id.toString() === id
       );
       return res.json({
-        ...product.toObject(),
+        ...product,
         productdetails: [matchedDetail], // return only matched detail
       });
     }
 
 
-    product = await productsmodel.findOne({ "productdetails.colors._id": id });
+    product = await productsmodel.findOne({ "productdetails.colors._id": id }).lean();
     if (product) {
       const matchedDetail = product.productdetails.find((detail) =>
         detail.colors.some((color) => color._id.toString() === id)
@@ -1972,7 +1993,7 @@ app.get("/product/:id", async (req, res) => {
 
       // 👇 Here: Don't filter colors[], send complete detail
       return res.json({
-        ...product.toObject(),
+        ...product,
         productdetails: [matchedDetail], // keep all colors in this detail
       });
     }
@@ -3275,7 +3296,7 @@ app.post("/refund/phonepe/webhook", express.json(), async (req, res) => {
 
 
 
-setInterval(async () => {
+if (BACKGROUND_JOBS) setInterval(async () => {
   try {
     const timeLimit = new Date(Date.now() - 24 * 65 * 60 * 1000); // 65 minutes ago
     const eligibleOrders = await orderr.find({
@@ -3403,7 +3424,6 @@ app.get("/products/shop/:shopname", async (req, res) => {
       "productdetails.shopname": { $regex: new RegExp(shopname, "i") }
     }).lean();
 
-    console.log("🟢 Fetched products from DB:", products);
 
     if (!products.length) {
       return res.status(404).json({ message: "No products found for this shop" });
@@ -3703,7 +3723,7 @@ app.post("/return", verifySessionCookie, async (req, res) => {
 // });
 
 
-cron.schedule("*/5 * * * *", async () => {
+if (BACKGROUND_JOBS) cron.schedule("*/5 * * * *", async () => {
   console.log("🔄 Checking for orders eligible for cashback/refund...");
 
   try {
@@ -3796,7 +3816,7 @@ cron.schedule("*/5 * * * *", async () => {
 
 
 
-cron.schedule("0 0 * * *", async () => {
+if (BACKGROUND_JOBS) cron.schedule("0 0 * * *", async () => {
   console.log("🔄 Checking expired memberships...");
 
   try {
@@ -4353,7 +4373,7 @@ app.get("/cart/recommendations/:userId", async (req, res) => {
 
 
 
-app.get("/products/topsearched", async (req, res) => {
+app.get("/products/topsearched", memoryCache(300000), async (req, res) => {
   try {
     // Step 1: From productdetails
     const detailResults = await productsmodel.aggregate([
