@@ -1,43 +1,23 @@
-const {productsmodel} = require("../database/collection.js"); // MongoDB User model
+const mongoose = require("mongoose");
+const { productsmodel } = require("../database/collection.js");
 
-
-const viewdIncrementor = async (id) => {
+// Atomic, in-database increment of `viewd` for the product (and/or color)
+// whose _id is `id`. Does not load or re-save the category document.
+const viewdIncrementor = (id) => {
   try {
-    let product = await productsmodel.findOne({
-      $or: [
-        { "productdetails._id": id },
-        { "productdetails.colors._id": id }
-      ]
-    });
-
-    if (!product) return;
-
-    let updated = false;
-
-    for (let detail of product.productdetails) {
-      if (detail._id.toString() === id) {
-        detail.viewd = typeof detail.viewd === "number" ? detail.viewd + 1 : 1;
-        updated = true;
-      }
-
-      for (let color of detail.colors || []) {
-        if (color._id.toString() === id) {
-          color.viewd = typeof color.viewd === "number" ? color.viewd + 1 : 1;
-          updated = true;
-        }
-      }
-    }
-
-    if (updated) {
-      await product.save();
-    }
-
+    if (!mongoose.Types.ObjectId.isValid(id)) return Promise.resolve();
+    const oid = new mongoose.Types.ObjectId(id);
+    return productsmodel
+      .updateOne(
+        { $or: [{ "productdetails._id": oid }, { "productdetails.colors._id": oid }] },
+        { $inc: { "productdetails.$[d].viewd": 1, "productdetails.$[].colors.$[c].viewd": 1 } },
+        { arrayFilters: [{ "d._id": oid }, { "c._id": oid }] }
+      )
+      .catch((err) => console.error("Error incrementing viewd:", err.message));
   } catch (err) {
-    console.error("Error incrementing viewd:", err);
+    console.error("Error incrementing viewd:", err.message);
+    return Promise.resolve();
   }
 };
 
 module.exports = viewdIncrementor;
-
-// module.exports = viewdIncrementor;
-

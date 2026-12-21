@@ -65,7 +65,7 @@ export const useRawProducts = (props) => {
 
       if (props.category) {
         await fetchFromApi(
-          `${apiUrl}/productmodel?operation=filtered&section=${encodeURIComponent(props.category)}`
+          `${apiUrl}/productmodel?operation=filtered&section=${encodeURIComponent(props.category)}${props.limit ? `&page=1&limit=${props.limit}` : ""}`
         );
         return;
       }
