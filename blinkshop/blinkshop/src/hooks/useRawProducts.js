@@ -3,7 +3,7 @@ import { useParams, useSearchParams } from "react-router-dom";
 import { useBio } from "../components/BioContext";
 import { useLoading } from "../components/LoadingContext";
 import { normalizeProductDetails } from "../utils/productFilterSort";
-
+import { sortByCategory } from "../utils/categoryOrder";
 /**
  * Decides WHERE the products for this view should come from (search / category /
  * section / newarrivals / store / rent / wish / default listing) and fetches or
@@ -45,7 +45,8 @@ export const useRawProducts = (props) => {
         const res = await fetch(url, { signal: controller.signal });
         if (!res.ok) throw new Error("Network error");
         const data = await res.json();
-        commit(normalizeProductDetails(data));
+        // commit(normalizeProductDetails(data));
+        commit(normalizeProductDetails(Array.isArray(data) ? sortByCategory(data) : data));
       } catch (err) {
         if (err.name === "AbortError") return;
         console.error("useRawProducts fetch error:", err);
