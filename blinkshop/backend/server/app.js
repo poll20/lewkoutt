@@ -10,6 +10,7 @@ let app = express()
 
 // ✅ Redis client connect with Upstash
 const cacheMiddleware = require("./cacheMiddleware");
+const memoryCache = require("./memoryCache");
 const cacheHeaders = require("./middleware/cacheHeaders");
 const imagekit = require("../config/imagekit");
 app.use(cookieParser());
@@ -184,9 +185,19 @@ app.get("/events", (req, res) => {
     res.write(`data: ${JSON.stringify(eventData)}\n\n`);
   };
 
-  orderEvent.on("new_order", (data) => sendEvent(data));
-  orderEvent.on("order_updated", (data) => sendEvent(data));
-  orderEvent.on("order_return", (data) => sendEvent(data));
+  const onNew = (data) => sendEvent(data);
+  orderEvent.on("new_order", onNew);
+  orderEvent.on("order_updated", onNew);
+  orderEvent.on("order_return", onNew);
+
+  // keep the connection alive and remove listeners when the client leaves (was leaking)
+  const heartbeat = setInterval(() => res.write(": ping\n\n"), 25000);
+  req.on("close", () => {
+    clearInterval(heartbeat);
+    orderEvent.off("new_order", onNew);
+    orderEvent.off("order_updated", onNew);
+    orderEvent.off("order_return", onNew);
+  });
 
 });
 
@@ -1266,7 +1277,17 @@ app.post("/productmodel", verifySessionCookie, isAdmin, async (req, res) => {
 
 const addIdsToSubCollections = async () => {
   try {
-    const products = await productsmodel.find();
+    // wait for DB connection, and only load products that still lack sub-document ids
+    if (mongoose.connection.readyState !== 1) {
+      await new Promise((r) => mongoose.connection.once("connected", r));
+    }
+    const products = await productsmodel.find({
+      $or: [
+        { "productdetails._id": { $exists: false } },
+        { "productdetails.colors._id": { $exists: false } },
+        { "productdetails.colors.sizes._id": { $exists: false } },
+      ],
+    });
 
     for (let product of products) {
       for (let category of product.productdetails) {
@@ -1295,7 +1316,7 @@ const addIdsToSubCollections = async () => {
 
 addIdsToSubCollections();
 
-// app.get("/productmodel", async (req, res) => {
+// app.get("/productmodel", memoryCache(60000), async (req, res) => {
 
 
 //   let operation = req.query.operation
@@ -1887,7 +1908,7 @@ app.get("/home/carousel", async (req, res) => {
 //   }
 // });
 
-app.get("/productmodell", async (req, res) => {
+app.get("/productmodell", memoryCache(60000), async (req, res) => {
   const operation = req.query.operation;
   const page = parseInt(req.query.page) || 1;
   const limit = parseInt(req.query.limit) || 10;
