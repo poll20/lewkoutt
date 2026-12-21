@@ -1886,6 +1886,7 @@ app.get("/productmodel", memoryCache(60000), async (req, res) => {
 //   }
 // });
 
+
 app.get("/categories", memoryCache(60000), async (req, res) => {
   try {
     const page = Math.max(parseInt(req.query.page) || 1, 1);
@@ -1893,66 +1894,61 @@ app.get("/categories", memoryCache(60000), async (req, res) => {
 
     const excluded = ["The Cozy Edit", "Warm & Chic"];
 
-    // Fixed category order
     const ORDER = [
       "chiccasual",
       "eveningedit",
-      "prettyinpastel",
+      "prettyinpastels",
       "jumpsuit",
       "merrynye",
     ];
 
-    // Normalize category names
-    const normalizeCategory = (name = "") => {
-      return name
-        .toLowerCase()
+    const normalizeCategory = (name = "") =>
+      name.toLowerCase()
         .trim()
         .replace(/&/g, "and")
         .replace(/\band\b/g, "")
         .replace(/^the\s*/g, "")
         .replace(/[^a-z]/g, "")
         .replace(/s$/, "");
-    };
 
     const rank = (name = "") => {
       const index = ORDER.indexOf(normalizeCategory(name));
       return index === -1 ? ORDER.length : index;
     };
 
-    const names = await productsmodel
+    // Fetch categories
+    const allCategories = await productsmodel
       .find({ category: { $nin: excluded } })
-      .select("category")
       .lean();
 
-    // Sort categories according to fixed order
-    names.sort((a, b) => {
-      const rankA = rank(a.category);
-      const rankB = rank(b.category);
+    // Remove duplicate category names
+    const uniqueCategories = new Map();
 
-      return rankA - rankB ||
+    allCategories.forEach(cat => {
+      const key = normalizeCategory(cat.category);
+
+      if (!uniqueCategories.has(key)) {
+        uniqueCategories.set(key, cat);
+      }
+    });
+
+    const names = [...uniqueCategories.values()];
+
+    // Fixed ordering
+    names.sort((a, b) => {
+      return rank(a.category) - rank(b.category) ||
         (a.category || "").localeCompare(b.category || "");
     });
 
+    // Pagination
     const skip = (page - 1) * limit;
-
-    const ids = names
-      .slice(skip, skip + limit)
-      .map((c) => c._id);
-
-    const docs = await productsmodel
-      .find({ _id: { $in: ids } })
-      .lean();
-
-    const data = ids
-      .map((id) => docs.find((d) => String(d._id) === String(id)))
-      .filter(Boolean)
-      .map((cat) => ({
-        ...cat,
-        productdetails:
-          cat.category?.trim().toLowerCase() === "tops & tunics"
-            ? (cat.productdetails || []).slice(0, 6)
-            : [...(cat.productdetails || [])].reverse().slice(0, 6),
-      }));
+    const data = names.slice(skip, skip + limit).map(cat => ({
+      ...cat,
+      productdetails:
+        cat.category?.trim().toLowerCase() === "tops & tunics"
+          ? (cat.productdetails || []).slice(0, 6)
+          : [...(cat.productdetails || [])].reverse().slice(0, 6),
+    }));
 
     res.json({
       data,

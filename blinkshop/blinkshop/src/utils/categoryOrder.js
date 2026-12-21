@@ -17,7 +17,7 @@
 const ORDER = [
   "chiccasual",
   "eveningedit",
-  "prettyinpastel",
+  "prettyinpastels",
   "jumpsuit",
   "merrynye",
 ];
