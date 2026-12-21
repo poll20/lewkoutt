@@ -1549,6 +1549,44 @@ async function pageOfProductDetails(match, skip, limit, legacyOrder = false) {
 // so existing frontend code that doesn't send page/limit keeps working exactly
 // as before.
 
+
+const CATEGORY_ORDER = [
+  "Chic Casual",
+  "Evening Edit",
+  "Pretty in Pastels",
+  "Jumpsuit",
+  "Merry & NYE",
+];
+
+const normalizeCategory = (name = "") =>
+  name.toLowerCase()
+    .trim()
+    .replace(/&/g, "and")
+    .replace(/\band\b/g, "")
+    .replace(/^the\s*/g, "")
+    .replace(/[^a-z]/g, "")
+    .replace(/s$/, "");
+
+const getCategoryRank = (name = "") => {
+  const index = CATEGORY_ORDER.findIndex(
+    item => normalizeCategory(item) === normalizeCategory(name)
+  );
+
+  return index === -1 ? 999 : index;
+};
+
+const sortCategories = (data = []) => {
+  return [...data].sort((a, b) => {
+    const rankDifference =
+      getCategoryRank(a.category) - getCategoryRank(b.category);
+
+    if (rankDifference !== 0) return rankDifference;
+
+    return (a.category || "").localeCompare(b.category || "");
+  });
+};
+
+
 app.get("/productmodel", memoryCache(60000), async (req, res) => {
   const operation = req.query.operation;
   const section = req.query.section;
@@ -1558,41 +1596,94 @@ app.get("/productmodel", memoryCache(60000), async (req, res) => {
   const usePagination = Number.isInteger(page) && Number.isInteger(limit) && page > 0 && limit > 0;
 
   try {
-    if (operation === "navbar") {
-      const data = await productsmodel
-        .find({ category: { $nin: ["The Cozy Edit", "Warm & Chic"] } }, { category: 1, "productdetails.tag": 1, _id: 0 })
-        // .find({ category: { $nin: ["The Cozy Edit"] } }, { category: 1, productdetails: 1, _id: 0 })
+    // if (operation === "navbar") {
+    //   const data = await productsmodel
+    //     .find({ category: { $nin: ["The Cozy Edit", "Warm & Chic"] } }, { category: 1, "productdetails.tag": 1, _id: 0 })
+    //     // .find({ category: { $nin: ["The Cozy Edit"] } }, { category: 1, productdetails: 1, _id: 0 })
 
-        // .find()
+    //     // .find()
 
-        .sort({ _id: -1 })
-        .lean();
+    //     .sort({ _id: -1 })
+    //     .lean();
 
-      const navbarData = data.map((cat) => {
-        const tags = [...new Set((cat.productdetails || []).map((p) => p.tag).filter(Boolean))].filter(
-          (tag) => tag !== "Jumpsuit"
-        );
-        return { category: cat.category, tags };
-      });
+    //   const navbarData = data.map((cat) => {
+    //     const tags = [...new Set((cat.productdetails || []).map((p) => p.tag).filter(Boolean))].filter(
+    //       (tag) => tag !== "Jumpsuit"
+    //     );
+    //     return { category: cat.category, tags };
+    //   });
 
-      return res.json(navbarData);
-    }
+    //   return res.json(navbarData);
+    // }
 
-    if (operation === "home") {
-      const data = await productsmodel
-        .find({ category: { $nin: ["The Cozy Edit", "Warm & Chic"] } }, { category: 1, image: 1, productdetails: { $slice: 7 } })
-        .sort({ _id: -1 })
-        .lean();
 
-      const homeData = data.map((cat) => ({
-        _id: cat._id,
-        category: cat.category,
-        image: cat.image,
-        productdetails: cat.productdetails.slice(0, 7),
-      }));
+if (operation === "navbar") {
+  const data = await productsmodel
+    .find(
+      { category: { $nin: ["The Cozy Edit", "Warm & Chic"]} },
+      { category: 1, "productdetails.tag": 1, _id: 0 }
+    )
+    .lean();
 
-      return res.json(homeData);
-    }
+  const sortedData = sortCategories(data);
+
+  const navbarData = sortedData.map((cat) => {
+    const tags = [
+      ...new Set(
+        (cat.productdetails || [])
+          .map((p) => p.tag)
+          .filter(Boolean)
+      ),
+    ].filter((tag) => tag !== "Jumpsuit");
+
+    return {
+      category: cat.category,
+      tags,
+    };
+  });
+
+  return res.json(navbarData);
+}
+
+
+
+    // if (operation === "home") {
+    //   const data = await productsmodel
+    //     .find({ category: { $nin: ["The Cozy Edit", "Warm & Chic"] } }, { category: 1, image: 1, productdetails: { $slice: 7 } })
+    //     .sort({ _id: -1 })
+    //     .lean();
+
+    //   const homeData = data.map((cat) => ({
+    //     _id: cat._id,
+    //     category: cat.category,
+    //     image: cat.image,
+    //     productdetails: cat.productdetails.slice(0, 7),
+    //   }));
+
+    //   return res.json(homeData);
+    // }
+
+if (operation === "home") {
+  const data = await productsmodel
+    .find(
+      { category: { $nin: ["The Cozy Edit", "Warm & Chic"] } },
+      { category: 1, image: 1, productdetails: { $slice: 7 } }
+    )
+    .lean();
+
+  // Apply fixed category order
+  const sortedData = sortCategories(data);
+
+  const homeData = sortedData.map((cat) => ({
+    _id: cat._id,
+    category: cat.category,
+    image: cat.image,
+    productdetails: (cat.productdetails || []).slice(0, 7),
+  }));
+
+  return res.json(homeData);
+}
+
 
     if (operation === "all") {
       const baseMatch = { category: { $nin: ["The Cozy Edit", "Warm & Chic"] } };
