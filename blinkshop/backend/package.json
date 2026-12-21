@@ -3,7 +3,7 @@
   "version": "1.0.0",
   "main": "index.js",
   "scripts": {
-    "test": "echo \"Error: no test specified\" && exit 1",
+    "test": "node --test test/",
     "start": "node server/app.js",
     "build": "echo 'No build step required'",
     "dev": "nodemon server/app.js"
@@ -40,5 +40,8 @@
     "socket.io": "^4.8.1",
     "twilio": "^5.4.3",
     "uuid": "^14.0.1"
+  },
+  "devDependencies": {
+    "mongodb-memory-server": "^12.1.0"
   }
 }

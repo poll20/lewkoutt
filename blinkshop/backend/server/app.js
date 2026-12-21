@@ -3254,35 +3254,12 @@ app.post("/refund/phonepe/webhook", express.json(), async (req, res) => {
 
 
 
-setInterval(async () => {
-  try {
-    const timeLimit = new Date(Date.now() - 24 * 65 * 60 * 1000); // 65 minutes ago
-    const eligibleOrders = await orderr.find({
-      status: "delivered",
-      deliveredAt: { $lte: timeLimit }
-    });
+const credits = require("./credits");
 
-    for (const order of eligibleOrders) {
-      // ✅ Sum totalAmount from all products
-      const totalAmount = order.products?.reduce((sum, product) => sum + (product.totalAmount || 0), 0);
-
-      if (totalAmount <= 0) {
-        console.error(`❌ Order ID: ${order._id} has invalid totalAmount:`, totalAmount);
-        continue; // Skip this order if totalAmount is invalid
-      }
-
-      console.log(`✅ Adding points for Order ID: ${order._id}, Amount: ₹${totalAmount}`);
-
-      await addPointsOnPurchase(order.userId, totalAmount, "delivered");
-
-      // ✅ Ensure points are only added once
-      order.status = "Delivered";
-      await order.save();
-    }
-  } catch (err) {
-    console.error("❌ Error in points scheduler:", err);
-  }
-}, 2 * 60 * 1000); // ✅ Runs every 5 minutes
+// Points for delivered orders: claim -> one transaction -> final status (see credits.js)
+setInterval(() => {
+  credits.runPointsJob().catch((err) => console.error("❌ Error in points scheduler:", err));
+}, 2 * 60 * 1000);
 
 
 
@@ -3682,129 +3659,14 @@ app.post("/return", verifySessionCookie, async (req, res) => {
 // });
 
 
-cron.schedule("*/5 * * * *", async () => {
-  console.log("🔄 Checking for orders eligible for cashback/refund...");
-
-  try {
-    // 1️⃣ Get all returns where refund not processed yet
-    const returns = await returnmodel.find({
-      $or: [
-        { selectedOption: "Lewkout Wallet" },
-        { selectedOption: "Back to Source" }
-      ]
-    });
-
-    console.log("🟡 Returns found:", returns.length);
-
-    for (const ret of returns) {
-      const order = await orderr.findOne({
-        _id: ret.orderid,
-        status: "Refund Approved"
-      });
-
-      if (!order) continue;
-
-      // ✅ Calculate total refunded amount for this order
-      const totalAmount =
-        order.products?.reduce(
-          (sum, product) => sum + (product.totalAmount || 0),
-          0
-        ) || 0;
-
-      if (totalAmount <= 0) {
-        console.warn(`⚠️ Invalid totalAmount for order ${order._id}`);
-        continue;
-      }
-
-      console.log(
-        `🧾 Processing refund for order ${order._id} | Mode: ${ret.selectedOption}`
-      );
-
-      // 🟢 Case 1: Refund to Lewkout Wallet (full wallet refund)
-      if (ret.selectedOption === "Lewkout Wallet") {
-        console.log(`💰 Full ₹${totalAmount} refund to wallet`);
-        await addcashbacktowallet(order.userId, totalAmount, "wallet-refund");
-
-        order.status = "cashback-processed";
-        await order.save();
-        continue;
-      }
-
-      // 🔵 Case 2: Back to Source (wallet + PG split)
-      if (ret.selectedOption === "Back to Source") {
-        const totalOrderAmount = order.totalOrderAmount || totalAmount;
-        const walletUsed = order.walletUsed || 0;
-        const pgUsed = order.pgUsed || 0;
-
-        // 🧮 Calculate ratios
-        const walletRatio =
-          totalOrderAmount > 0 ? walletUsed / totalOrderAmount : 0;
-        const pgRatio =
-          totalOrderAmount > 0 ? pgUsed / totalOrderAmount : 0;
-
-        // 🧮 Proportionate refund calculation
-        const refundToWallet = Number((totalAmount * walletRatio).toFixed(2));
-        const refundToPG = Number((totalAmount * pgRatio).toFixed(2));
-
-        console.log(`💸 Refund split:
-          Wallet Ratio: ${walletRatio.toFixed(2)} | PG Ratio: ${pgRatio.toFixed(2)}
-          → Wallet refund: ₹${refundToWallet}
-          → PG refund: ₹${refundToPG}
-        `);
-
-        // Add only wallet part (PG refund will go via gateway)
-        if (refundToWallet > 0) {
-          await addcashbacktowallet(order.userId, refundToWallet, "wallet-partial-refund");
-        }
-
-        // Update tracking fields
-        order.refundToWallet = (order.refundToWallet || 0) + refundToWallet;
-        order.refundToPG = (order.refundToPG || 0) + refundToPG;
-        order.status = "cashback-processed";
-        await order.save();
-
-        console.log(`✅ Refund processed for order ${order._id}`);
-      }
-    }
-
-    console.log("✅ All refunds processed successfully");
-  } catch (error) {
-    console.error("❌ Error in cashback/refund cron job:", error);
-  }
+cron.schedule("*/5 * * * *", () => {
+  credits.runRefundJob().catch((error) => console.error("❌ Error in cashback/refund cron job:", error));
 });
 
 
 
-cron.schedule("0 0 * * *", async () => {
-  console.log("🔄 Checking expired memberships...");
-
-  try {
-
-    // Find expired active memberships
-    const expiredUsers = await userr.find({
-      "member.isMember": true,
-      "member.expiresAt": { $lte: new Date() }
-    });
-
-    console.log(`🟡 Expired memberships found: ${expiredUsers.length}`);
-
-    for (const user of expiredUsers) {
-
-      user.member.isMember = false;
-      user.member.memberType = "";
-      // optional
-      // user.member.activatedAt = null;
-
-      await user.save();
-
-      console.log(`❌ Membership expired for user: ${user._id}`);
-    }
-
-    console.log("✅ Membership expiry cron completed");
-
-  } catch (error) {
-    console.error("❌ Membership cron error:", error);
-  }
+cron.schedule("0 0 * * *", () => {
+  credits.expireMemberships().catch((error) => console.error("❌ Membership cron error:", error));
 });
 
 app.get("/return", async (req, res) => {
