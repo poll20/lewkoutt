@@ -1781,92 +1781,167 @@ app.get("/productmodel", memoryCache(60000), async (req, res) => {
 //     res.status(500).json({ error: err.message });
 //   }
 // });
-app.get("/categories", memoryCache(60000), async (req, res) => {
+// app.get("/categories", memoryCache(60000), async (req, res) => {
+// //   try {
+// //     const page = parseInt(req.query.page) || 1;
+// //     const limit = 2;
+
+// //     const excluded = ["The Cozy Edit", "Warm & Chic"];
+// //     // const excluded = ["The Cozy Edit"];
+
+// //     // const priorityCategory = "Festive Fits";
+// //     const priorityCategory = "Merry & NYE";
+
+
+// //     // Festive Fits ko chhod kar baaki categories
+// //     // const baseFilter = {
+// //     //   category: { $nin: [...excluded, priorityCategory] },
+// //     // };
+// //     const baseFilter = {
+// //   category: { $nin: [...excluded, priorityCategory] },
+// // };
+
+// //     // Page 1 pe Festive Fits ek slot lega, isliye baaki ke liye limit 1 kam
+// //     const firstPageRest = limit - 1;
+// //     const skip = page === 1 ? 0 : firstPageRest + (page - 2) * limit;
+// //     const fetchLimit = page === 1 ? firstPageRest : limit;
+
+// //     let data = await productsmodel
+// //       .find(baseFilter)
+// //       .skip(skip)
+// //       .limit(fetchLimit)
+// //       .lean();
+
+// //     // Sirf page 1 pe Festive Fits sabse upar add karo
+// //     if (page === 1) {
+// //       const festive = await productsmodel
+// //         .findOne({ category: priorityCategory })
+// //         .lean();
+// //       if (festive) data = [festive, ...data];
+// //     }
+
+// //     const updatedData = data.map((cat) => {
+// //       const category = cat.category?.trim().toLowerCase();
+
+// //       return {
+// //         ...cat,
+// //         productdetails:
+// //           category === "tops & tunics"
+// //             ? [...cat.productdetails].slice(0, 6)
+// //             : [...cat.productdetails].reverse().slice(0, 6),
+// //       };
+// //     });
+
+// //     const total = await productsmodel.countDocuments(baseFilter);
+// //     const consumed = page === 1 ? firstPageRest : firstPageRest + (page - 1) * limit;
+
+// //     res.json({
+// //       data: updatedData,
+// //       hasMore: consumed < total,
+// //     });
+// //   } catch (err) {
+// //     res.status(500).json({ error: err.message });
+// //   }
 //   try {
-//     const page = parseInt(req.query.page) || 1;
+//     const page = Math.max(parseInt(req.query.page) || 1, 1);
 //     const limit = 2;
-
 //     const excluded = ["The Cozy Edit", "Warm & Chic"];
-//     // const excluded = ["The Cozy Edit"];
+//     const ORDER = ["chiccasual", "eveningedit", "prettyinpastel", "jumpsuit", "merrynye"];
 
-//     // const priorityCategory = "Festive Fits";
-//     const priorityCategory = "Merry & NYE";
+//     const rank = (name = "") => {
+//       const key = name.toLowerCase()
+//         .replace(/&|\band\b/g, "")
+//         .replace(/[^a-z]/g, "")
+//         .replace(/^the/, "")
+//         .replace(/s$/, "");
+//       const i = ORDER.indexOf(key);
+//       return i === -1 ? ORDER.length : i;
+//     };
 
-
-//     // Festive Fits ko chhod kar baaki categories
-//     // const baseFilter = {
-//     //   category: { $nin: [...excluded, priorityCategory] },
-//     // };
-//     const baseFilter = {
-//   category: { $nin: [...excluded, priorityCategory] },
-// };
-
-//     // Page 1 pe Festive Fits ek slot lega, isliye baaki ke liye limit 1 kam
-//     const firstPageRest = limit - 1;
-//     const skip = page === 1 ? 0 : firstPageRest + (page - 2) * limit;
-//     const fetchLimit = page === 1 ? firstPageRest : limit;
-
-//     let data = await productsmodel
-//       .find(baseFilter)
-//       .skip(skip)
-//       .limit(fetchLimit)
+//     const names = await productsmodel
+//       .find({ category: { $nin: excluded } })
+//       .select("category")
 //       .lean();
+//     names.sort((a, b) => rank(a.category) - rank(b.category));
 
-//     // Sirf page 1 pe Festive Fits sabse upar add karo
-//     if (page === 1) {
-//       const festive = await productsmodel
-//         .findOne({ category: priorityCategory })
-//         .lean();
-//       if (festive) data = [festive, ...data];
-//     }
+//     const skip = (page - 1) * limit;
+//     const ids = names.slice(skip, skip + limit).map((c) => c._id);
+//     const docs = await productsmodel.find({ _id: { $in: ids } }).lean();
 
-//     const updatedData = data.map((cat) => {
-//       const category = cat.category?.trim().toLowerCase();
-
-//       return {
+//     const data = ids
+//       .map((id) => docs.find((d) => String(d._id) === String(id)))
+//       .filter(Boolean)
+//       .map((cat) => ({
 //         ...cat,
 //         productdetails:
-//           category === "tops & tunics"
-//             ? [...cat.productdetails].slice(0, 6)
+//           cat.category?.trim().toLowerCase() === "tops & tunics"
+//             ? cat.productdetails.slice(0, 6)
 //             : [...cat.productdetails].reverse().slice(0, 6),
-//       };
-//     });
+//       }));
 
-//     const total = await productsmodel.countDocuments(baseFilter);
-//     const consumed = page === 1 ? firstPageRest : firstPageRest + (page - 1) * limit;
-
-//     res.json({
-//       data: updatedData,
-//       hasMore: consumed < total,
-//     });
+//     res.json({ data, hasMore: skip + limit < names.length });
 //   } catch (err) {
-//     res.status(500).json({ error: err.message });
+//     console.error("categories error:", err);
+//     res.status(500).json({ message: "Server error" });
 //   }
+// });
+
+app.get("/categories", memoryCache(60000), async (req, res) => {
   try {
     const page = Math.max(parseInt(req.query.page) || 1, 1);
     const limit = 2;
+
     const excluded = ["The Cozy Edit", "Warm & Chic"];
-    const ORDER = ["chiccasual", "eveningedit", "prettyinpastel", "jumpsuit", "merrynye"];
+
+    // Fixed category order
+    const ORDER = [
+      "chiccasual",
+      "eveningedit",
+      "prettyinpastel",
+      "jumpsuit",
+      "merrynye",
+    ];
+
+    // Normalize category names
+    const normalizeCategory = (name = "") => {
+      return name
+        .toLowerCase()
+        .trim()
+        .replace(/&/g, "and")
+        .replace(/\band\b/g, "")
+        .replace(/^the\s*/g, "")
+        .replace(/[^a-z]/g, "")
+        .replace(/s$/, "");
+    };
 
     const rank = (name = "") => {
-      const key = name.toLowerCase()
-        .replace(/&|\band\b/g, "")
-        .replace(/[^a-z]/g, "")
-        .replace(/^the/, "")
-        .replace(/s$/, "");
-      const i = ORDER.indexOf(key);
-      return i === -1 ? ORDER.length : i;
+      const index = ORDER.indexOf(normalizeCategory(name));
+      return index === -1 ? ORDER.length : index;
     };
 
     const names = await productsmodel
       .find({ category: { $nin: excluded } })
       .select("category")
       .lean();
-    names.sort((a, b) => rank(a.category) - rank(b.category));
+
+    // Sort categories according to fixed order
+    names.sort((a, b) => {
+      const rankA = rank(a.category);
+      const rankB = rank(b.category);
+
+      return rankA - rankB ||
+        (a.category || "").localeCompare(b.category || "");
+    });
 
     const skip = (page - 1) * limit;
-    const ids = names.slice(skip, skip + limit).map((c) => c._id);
-    const docs = await productsmodel.find({ _id: { $in: ids } }).lean();
+
+    const ids = names
+      .slice(skip, skip + limit)
+      .map((c) => c._id);
+
+    const docs = await productsmodel
+      .find({ _id: { $in: ids } })
+      .lean();
 
     const data = ids
       .map((id) => docs.find((d) => String(d._id) === String(id)))
@@ -1875,16 +1950,21 @@ app.get("/categories", memoryCache(60000), async (req, res) => {
         ...cat,
         productdetails:
           cat.category?.trim().toLowerCase() === "tops & tunics"
-            ? cat.productdetails.slice(0, 6)
-            : [...cat.productdetails].reverse().slice(0, 6),
+            ? (cat.productdetails || []).slice(0, 6)
+            : [...(cat.productdetails || [])].reverse().slice(0, 6),
       }));
 
-    res.json({ data, hasMore: skip + limit < names.length });
+    res.json({
+      data,
+      hasMore: skip + limit < names.length,
+    });
+
   } catch (err) {
     console.error("categories error:", err);
     res.status(500).json({ message: "Server error" });
   }
 });
+
 app.get("/home/carousel", async (req, res) => {
   const data = await productsmodel.find(
     {
@@ -1904,7 +1984,7 @@ app.get("/home/carousel", async (req, res) => {
 
   res.json(data);
 });
-
+ 
 
 
 // app.get("/productmodel", cacheMiddleware((req) => "products_all", 60), async (req, res) => {
