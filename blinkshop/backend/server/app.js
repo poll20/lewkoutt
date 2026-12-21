@@ -11,6 +11,20 @@ let app = express()
 // ✅ Redis client connect with Upstash
 const cacheMiddleware = require("./cacheMiddleware");
 const memoryCache = require("./memoryCache");
+const redisLock = require("./redisClient");
+
+// With several replicas every instance fires its timers; only the one that wins
+// this Redis lock runs the job (prevents duplicate refunds/points).
+const exclusive = (name, ttlSec, fn) => async (...args) => {
+  try {
+    const ok = await redisLock.set(`lock:${name}`, process.env.RAILWAY_REPLICA_ID || "1", { NX: true, EX: ttlSec });
+    if (!ok) return;
+  } catch (e) {
+    console.error("lock error, skipping run:", e.message);
+    return;
+  }
+  return fn(...args);
+};
 const cacheHeaders = require("./middleware/cacheHeaders");
 const imagekit = require("../config/imagekit");
 app.use(cookieParser());
@@ -3275,7 +3289,7 @@ app.post("/refund/phonepe/webhook", express.json(), async (req, res) => {
 
 
 
-setInterval(async () => {
+setInterval(exclusive("points", 100, async () => {
   try {
     const timeLimit = new Date(Date.now() - 24 * 65 * 60 * 1000); // 65 minutes ago
     const eligibleOrders = await orderr.find({
@@ -3303,7 +3317,7 @@ setInterval(async () => {
   } catch (err) {
     console.error("❌ Error in points scheduler:", err);
   }
-}, 2 * 60 * 1000); // ✅ Runs every 5 minutes
+}), 2 * 60 * 1000); // ✅ Runs every 5 minutes
 
 
 
@@ -3703,7 +3717,7 @@ app.post("/return", verifySessionCookie, async (req, res) => {
 // });
 
 
-cron.schedule("*/5 * * * *", async () => {
+cron.schedule("*/5 * * * *", exclusive("refunds", 240, async () => {
   console.log("🔄 Checking for orders eligible for cashback/refund...");
 
   try {
@@ -3792,11 +3806,11 @@ cron.schedule("*/5 * * * *", async () => {
   } catch (error) {
     console.error("❌ Error in cashback/refund cron job:", error);
   }
-});
+}));
 
 
 
-cron.schedule("0 0 * * *", async () => {
+cron.schedule("0 0 * * *", exclusive("membership", 3600, async () => {
   console.log("🔄 Checking expired memberships...");
 
   try {
@@ -3826,7 +3840,7 @@ cron.schedule("0 0 * * *", async () => {
   } catch (error) {
     console.error("❌ Membership cron error:", error);
   }
-});
+}));
 
 app.get("/return", async (req, res) => {
   try {
