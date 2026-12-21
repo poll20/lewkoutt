@@ -544,7 +544,7 @@ if(getbundeldata){
         <img
           src={cloudinaryImg(
             galleryImages[currentImageIndex],
-            1000
+            800
           )}
           alt={product.title || "dress"}
           onClick={() =>
@@ -562,7 +562,9 @@ if(getbundeldata){
             width: "100%",
             display: "block",
           }}
-          loading="lazy"
+          loading="eager"
+          fetchPriority="high"
+          decoding="async"
         />
 
       </div>
@@ -809,7 +811,7 @@ if(getbundeldata){
                 }}
               >
                 <img
-                  src={cloudinaryImg(img, 400)}
+                  src={cloudinaryImg(img, 160)}
                   alt={`Product view ${index + 1}`}
                   style={{
                     width: '100%',
@@ -1240,7 +1242,7 @@ gap: "6px",
       </div>
       <div>
     {/* <Card  category={cate}/> */}
-    <Card category={cate} disableScrollRestore />
+    {cate ? <Card category={cate} limit={12} disableScrollRestore /> : null}
     </div>
 
     </div>

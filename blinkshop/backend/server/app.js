@@ -1326,11 +1326,14 @@ const MAX_PAGE_SIZE = 100;
 // One page of the flattened productdetails of the categories matching `match`,
 // plus the total. Sorts categories (indexed _id) before unwinding, so only the
 // requested slice is materialised.
-async function pageOfProductDetails(match, skip, limit) {
+async function pageOfProductDetails(match, skip, limit, legacyOrder = false) {
+  // legacyOrder: categories ascending, products newest-first inside each one,
+  // matching the non-paginated "filtered" response.
   const [rows, totals] = await Promise.all([
     productsmodel.aggregate([
       { $match: match },
-      { $sort: { _id: -1 } },
+      { $sort: { _id: legacyOrder ? 1 : -1 } },
+      ...(legacyOrder ? [{ $set: { productdetails: { $reverseArray: { $ifNull: ["$productdetails", []] } } } }] : []),
       { $unwind: "$productdetails" },
       { $skip: skip },
       { $limit: limit },
@@ -1662,7 +1665,7 @@ app.get("/productmodel", memoryCache(60000), async (req, res) => {
 
       let rows, total;
       if (categoryCountDoc > 0) {
-        ({ rows, total } = await pageOfProductDetails(categoryMatch, skip, limit));
+        ({ rows, total } = await pageOfProductDetails(categoryMatch, skip, limit, true));
       } else {
         const [result] = await productsmodel.aggregate([
           { $match: { ...baseMatch, "productdetails.tag": section } },
@@ -1962,45 +1965,55 @@ app.get("/productmodell", memoryCache(60000), async (req, res) => {
 // GET /api/product/:id
 app.get("/product/:id", async (req, res) => {
   const { id } = req.params;
-  console.log("colorid", id)
   try {
-
-    viewdIncrementor(id)
-
-    // Try direct match by _id of main product
-    let product = await productsmodel.findById(id).lean();
-    if (product) return res.json(product);
-
-    // If not found, try match by productdetails._id
-    product = await productsmodel.findOne({ "productdetails._id": id }).lean();
-    if (product) {
-      // Filter only the matching productdetail
-      const matchedDetail = product.productdetails.find(
-        (detail) => detail._id.toString() === id
-      );
-      return res.json({
-        ...product,
-        productdetails: [matchedDetail], // return only matched detail
-      });
+    if (!mongoose.Types.ObjectId.isValid(id)) {
+      return res.status(404).json({ message: "Product not found" });
     }
+    const oid = new mongoose.Types.ObjectId(id);
 
+    // Fire-and-forget atomic counter; never blocks the response.
+    viewdIncrementor(id);
 
-    product = await productsmodel.findOne({ "productdetails.colors._id": id }).lean();
-    if (product) {
-      const matchedDetail = product.productdetails.find((detail) =>
-        detail.colors.some((color) => color._id.toString() === id)
-      );
+    // One indexed query. The category document is returned with productdetails
+    // narrowed to the single matching product (all its colors kept), or the
+    // whole document when the id is the category's own _id (legacy behaviour).
+    const [product] = await productsmodel.aggregate([
+      {
+        $match: {
+          $or: [
+            { _id: oid },
+            { "productdetails._id": oid },
+            { "productdetails.colors._id": oid },
+          ],
+        },
+      },
+      { $limit: 1 },
+      {
+        $addFields: {
+          productdetails: {
+            $cond: [
+              { $eq: ["$_id", oid] },
+              "$productdetails",
+              {
+                $filter: {
+                  input: "$productdetails",
+                  as: "d",
+                  cond: {
+                    $or: [
+                      { $eq: ["$$d._id", oid] },
+                      { $in: [oid, { $ifNull: ["$$d.colors._id", []] }] },
+                    ],
+                  },
+                },
+              },
+            ],
+          },
+        },
+      },
+    ]);
 
-      // 👇 Here: Don't filter colors[], send complete detail
-      return res.json({
-        ...product,
-        productdetails: [matchedDetail], // keep all colors in this detail
-      });
-    }
-
-    // If nothing found
-    return res.status(404).json({ message: "Product not found" });
-
+    if (!product) return res.status(404).json({ message: "Product not found" });
+    return res.json(product);
   } catch (err) {
     console.error("Product fetch error:", err);
     return res.status(500).json({ message: "Server error" });
