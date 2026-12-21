@@ -512,6 +512,13 @@ ProductSchema.index({
   "productdetails.cate": "text"
 });
 
+// Filters/lookups used by the product APIs (category filter, /product/:id, tag filter).
+// Sorting is by _id, which is always indexed.
+ProductSchema.index({ category: 1 });
+ProductSchema.index({ "productdetails._id": 1 });
+ProductSchema.index({ "productdetails.colors._id": 1 });
+ProductSchema.index({ "productdetails.tag": 1 });
+
 // 2dsphere Index for Location-Based Querying
 // CategorySchema.index({ location: "2dsphere" });
 
