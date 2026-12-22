@@ -1194,24 +1194,15 @@ gap: "6px",
     lineHeight: 1.35,
     margin: "2px 0 0",
   }}>
-    Take a screenshot of this outfit and send it to us on Instagram DM. We'll help you place your order quickly. ✨
+    Take a screenshot of this outfit and send it to us on Whatsapp DM. We'll help you place your order quickly. ✨
   </p>
 
-  <a
+  {/* <a
    href="https://instagram.com/lewkout.in"
   target="_blank"
 
   rel="noopener noreferrer"
-  // onClick={(e) => {
-  //   e.preventDefault();
-
-  //   window.scrollTo({
-  //     top: 0,
-  //     behavior: "smooth",
-  //   });
-
-
-  // }}
+  
           onClick={handleInstagramClick}
 
     style={{
@@ -1226,11 +1217,31 @@ gap: "6px",
       marginTop: "4px",
     }}
   >
-    {/* <span style={{ fontSize: "16px" }}>📸</span> */}
+    
     <span style={{ fontFamily: "Outfit, sans-serif", fontSize: "11px", textTransform: "uppercase", color: "#6d5a58", fontWeight: 600 }}>
       DM Us
     </span>
-  </a>
+  </a> */}
+  <a
+  href="https://wa.me/917014996104?text=Hi%20Lewkout%2C%20I%20need%20help%20with%20an%20order"
+  target="_blank"
+  rel="noopener noreferrer"
+  style={{
+    background: "linear-gradient(90deg, #FFE4E1 0%, #E6E6FA 100%)",
+    padding: "12px 26px",
+    borderRadius: "9999px",
+    display: "inline-flex",
+    alignItems: "center",
+    gap: "8px",
+    textDecoration: "none",
+    boxShadow: "0 10px 20px -6px rgba(230,230,250,0.5)",
+    marginTop: "4px",
+  }}
+>
+  <span style={{ fontFamily: "Outfit, sans-serif", fontSize: "11px", textTransform: "uppercase", color: "#6d5a58", fontWeight: 600 }}>
+    Chat on WhatsApp
+  </span>
+</a>
 </div>
 
         </div>
